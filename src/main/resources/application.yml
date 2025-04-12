@@ -1,6 +1,21 @@
 spring:
   application:
     name: acpCw2Service
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: group_id
+      auto-offset-reset: earliest
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      topics: defaultTopic
 
 
 info:
@@ -25,4 +40,6 @@ management:
         enabled: true
 server:
   port: 8080
+rabbitmq:
+  default-queue-name: testQueue # 这里的队列名称可以根据需求修改
 

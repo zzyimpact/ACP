@@ -1,124 +1,193 @@
 package uk.ac.ed.acp.cw2.controller;
 
-import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.ConsumerRecords;
-import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.clients.producer.KafkaProducer;
-import org.apache.kafka.clients.producer.ProducerRecord;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.util.StopWatch;
-import org.springframework.web.bind.annotation.*;
-import redis.clients.jedis.Jedis;
-import redis.clients.jedis.JedisPool;
-import uk.ac.ed.acp.cw2.data.RuntimeEnvironment;
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
+import org.springframework.kafka.listener.MessageListener;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
-import java.time.Duration;
-import java.util.*;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-
-/**
- * KafkaController is a REST API controller used to interact with Apache Kafka for producing
- * and consuming stock symbol events. This class provides endpoints for sending stock symbols
- * to a Kafka topic and retrieving stock symbols from a Kafka topic.
- * <p>
- * It is designed to handle dynamic Kafka configurations based on the runtime environment
- * and supports security configurations such as SASL and JAAS.
- */
-@RestController()
-@RequestMapping("/api/v1/kafka")
+@RestController
+@RequestMapping("/kafka")
 public class KafkaController {
 
     private static final Logger logger = LoggerFactory.getLogger(KafkaController.class);
-    private final RuntimeEnvironment environment;
-    private final String[] stockSymbols = "AAPL,MSFT,GOOG,AMZN,TSLA,JPMC,CATP,UNIL,LLOY".split(",");
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final KafkaListenerEndpointRegistry kafkaListenerEndpointRegistry;
+    private final ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory;
 
-    public KafkaController(RuntimeEnvironment environment) {
-        this.environment = environment;
+    // 用于存储每个 Topic 消费到的消息
+    private final Map<String, List<String>> topicMessages = new ConcurrentHashMap<>();
+
+    public KafkaController(KafkaTemplate<String, String> kafkaTemplate,
+                           KafkaListenerEndpointRegistry kafkaListenerEndpointRegistry,
+                           ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory) {
+        this.kafkaTemplate = kafkaTemplate;
+        this.kafkaListenerEndpointRegistry = kafkaListenerEndpointRegistry;
+        this.kafkaListenerContainerFactory = kafkaListenerContainerFactory;
     }
 
     /**
-     * Constructs Kafka properties required for KafkaProducer and KafkaConsumer configuration.
-     *
-     * @param environment the runtime environment providing dynamic configuration details
-     *                     such as Kafka bootstrap servers.
-     * @return a Properties object containing configuration properties for Kafka operations.
+     * PUT 方法：将 {messageCount} 条消息写入 Kafka Topic
      */
-    private Properties getKafkaProperties(RuntimeEnvironment environment) {
-        Properties kafkaProps = new Properties();
-        kafkaProps.put("bootstrap.servers", environment.getKafkaBootstrapServers());
-        kafkaProps.put("acks", "all");
-        kafkaProps.put("key.serializer", "org.apache.kafka.common.serialization.StringSerializer");
-        kafkaProps.put("value.serializer", "org.apache.kafka.common.serialization.StringSerializer");
-        kafkaProps.put("key.deserializer", "org.apache.kafka.common.serialization.StringDeserializer");
-        kafkaProps.put("value.deserializer", "org.apache.kafka.common.serialization.StringDeserializer");
-        kafkaProps.setProperty("enable.auto.commit", "true");
-        kafkaProps.put("acks", "all");
+    @PutMapping("/{writeTopic}/{messageCount}")
+    public void sendMessages(@PathVariable String writeTopic, @PathVariable int messageCount) {
+        logger.info("Writing {} messages to Kafka topic {}", messageCount, writeTopic);
 
-        kafkaProps.put("group.id", UUID.randomUUID().toString());
-        kafkaProps.setProperty("auto.offset.reset", "earliest");
-        kafkaProps.setProperty("enable.auto.commit", "true");
-
-        if (environment.getKafkaSecurityProtocol() != null) {
-            kafkaProps.put("security.protocol", environment.getKafkaSecurityProtocol());
+        for (int i = 0; i < messageCount; i++) {
+            String message = String.format("{\"uid\": \"s12345678\", \"counter\": %d}", i);
+            kafkaTemplate.send(writeTopic, message).whenComplete((result, ex) -> {
+                if (ex == null) {
+                    logger.info("Message sent successfully: {}", message);
+                } else {
+                    logger.error("Failed to send message: {}", message, ex);
+                }
+            });
         }
-        if (environment.getKafkaSaslMechanism() != null) {
-            kafkaProps.put("sasl.mechanism", environment.getKafkaSaslMechanism());
-        }
-        if (environment.getKafkaSaslJaasConfig() != null) {
-            kafkaProps.put("sasl.jaas.config", environment.getKafkaSaslJaasConfig());
-        }
-
-        return kafkaProps;
     }
 
-    @PostMapping("/sendStockSymbols/{symbolTopic}/{symbolCount}")
-    public void sendStockSymbols(@PathVariable String symbolTopic, @PathVariable int symbolCount) {
-        logger.info(String.format("Writing %d symbols in topic %s", symbolCount, symbolTopic));
-        Properties kafkaProps = getKafkaProperties(environment);
+    /**
+     * GET 方法：从 Kafka Topic 读取消息
+     */
+    @GetMapping("/{readTopic}/{timeoutInMsec}")
+    public List<String> receiveMessages(@PathVariable String readTopic, @PathVariable int timeoutInMsec) {
+        logger.info("Reading messages from Kafka topic {} with timeout {} ms", readTopic, timeoutInMsec);
 
-        try (var producer = new KafkaProducer<String, String>(kafkaProps)) {
-            for (int i = 0; i < symbolCount; i++) {
-                final String key = stockSymbols[new Random().nextInt(stockSymbols.length)];
-                final String value = String.valueOf(i);
+        // 如果该 Topic 没有被监听，则动态创建监听器
+        if (!topicMessages.containsKey(readTopic)) {
+            topicMessages.put(readTopic, Collections.synchronizedList(new ArrayList<>()));
+            createListenerForTopic(readTopic); // 动态创建监听器
+        }
 
-                producer.send(new ProducerRecord<>(symbolTopic, key, value), (recordMetadata, ex) -> {
-                    if (ex != null)
-                        ex.printStackTrace();
-                    else
-                        logger.info(String.format("Produced event to topic %s: key = %-10s value = %s%n", symbolTopic, key, value));
-                }).get(1000, TimeUnit.MILLISECONDS);
+        List<String> result = new ArrayList<>();
+        long startTime = System.currentTimeMillis();
+        long timeoutTime = startTime + timeoutInMsec;
+
+        while (System.currentTimeMillis() <= timeoutTime) {
+            List<String> messages = topicMessages.get(readTopic);
+            if (!messages.isEmpty()) {
+                synchronized (messages) {
+                    result.addAll(messages); // 将消费到的消息添加到结果中
+                    messages.clear(); // 清空已读取的消息
+                }
+                break; // 一旦读取到消息，立即返回
             }
-            logger.info(String.format("%d record(s) sent to Kafka\n", symbolCount));
-        } catch (ExecutionException e) {
-            logger.error("execution exc: " + e);
-            throw new RuntimeException(e);
-        } catch (TimeoutException e) {
-            logger.error("timeout exc: " + e);
-        } catch (InterruptedException e) {
-            logger.error("interrupted exc: " + e);
-            throw new RuntimeException(e);
+            try {
+                TimeUnit.MILLISECONDS.sleep(50); // 避免过多占用 CPU
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException("Thread interrupted", e);
+            }
+        }
+
+        return result;
+    }
+
+    /**
+     * 动态创建 Kafka 消费者监听器
+     */
+    public void createListenerForTopic(String topic) {
+    String listenerId = "dynamic-listener-" + topic;
+    if (kafkaListenerEndpointRegistry.getListenerContainer(listenerId) != null) {
+        logger.info("Listener for topic {} already exists.", topic);
+        return;
+    }
+
+    logger.info("Creating new listener for topic {}", topic);
+    ConcurrentMessageListenerContainer<String, String> container =
+        kafkaListenerContainerFactory.createContainer(topic);
+    container.getContainerProperties().setGroupId("dynamic-group-" + topic);
+    container.setupMessageListener((MessageListener<String, String>) record -> {
+        logger.info("Dynamically consumed message from topic {}: {}", topic, record.value());
+        topicMessages.get(topic).add(record.value());
+    });
+
+    // 为容器设置 Bean 名称
+    container.setBeanName(listenerId);
+
+    // 启动监听容器
+    container.start();
+    logger.info("Listener for topic {} started successfully.", topic);
+}
+}
+
+/* 
+@RestController
+@RequestMapping("/kafka")
+public class KafkaController {
+
+    private static final Logger logger = LoggerFactory.getLogger(KafkaController.class);
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final List<String> messages = new ArrayList<>(); // 用于存储消费到的消息
+
+    public KafkaController(KafkaTemplate<String, String> kafkaTemplate) {
+        this.kafkaTemplate = kafkaTemplate;
+    }
+
+    
+     //PUT 方法：将 {messageCount} 条消息写入 Kafka Topic
+     
+    @PutMapping("/{writeTopic}/{messageCount}")
+    public void sendMessages(@PathVariable String writeTopic, @PathVariable int messageCount) {
+        logger.info("Writing {} messages to Kafka topic {}", messageCount, writeTopic);
+
+        for (int i = 0; i < messageCount; i++) {
+            String message = String.format("{\"uid\": \"s12345678\", \"counter\": %d}", i);
+            kafkaTemplate.send(writeTopic, message); // 发送消息
+            logger.info(" [x] Sent message: {} to topic {}", message, writeTopic);
         }
     }
 
-    @GetMapping("/receiveStockSymbols/{symbolTopic}/{consumeTimeMsec}")
-    public List<AbstractMap.SimpleEntry<String, String>> receiveStockSymbols(@PathVariable String symbolTopic, @PathVariable int consumeTimeMsec) {
-        logger.info(String.format("Reading stock-symbols from topic %s", symbolTopic));
-        Properties kafkaProps = getKafkaProperties(environment);
+    
+      //Kafka 消费者：监听指定 Topic
+     
+    @KafkaListener(topics = "#{'${kafka.topics:defaultTopic}'.split(',')}", groupId = "group_id")
+    public void listen(ConsumerRecord<String, String> record) {
+        logger.info("Consumed message: {}", record.value());
+        synchronized (messages) {
+            messages.add(record.value()); // 保存消息
+        }
+    }
 
-        var result = new ArrayList<AbstractMap.SimpleEntry<String, String>>();
+    
+     //* GET 方法：从 Kafka Topic 读取消息
+     
+    @GetMapping("/{readTopic}/{timeoutInMsec}")
+    public List<String> receiveMessages(@PathVariable String readTopic, @PathVariable int timeoutInMsec) {
+        logger.info("Reading messages from Kafka topic {} with timeout {} ms", readTopic, timeoutInMsec);
+        long startTime = System.currentTimeMillis();
+        long timeoutTime = startTime + timeoutInMsec;
 
-        try (var consumer = new KafkaConsumer<String, String>(kafkaProps)) {
-            consumer.subscribe(Collections.singletonList(symbolTopic));
-            ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(consumeTimeMsec));
-            for (ConsumerRecord<String, String> record : records) {
-                logger.info(String.format("[%s] %s: %s %s %s %s", record.topic(), record.key(), record.value(), record.partition(), record.offset(), record.timestamp()));
-                result.add(new AbstractMap.SimpleEntry<>(record.key(), record.value()));
+        List<String> result = new ArrayList<>();
+        synchronized (messages) {
+            while (System.currentTimeMillis() <= timeoutTime) {
+                if (!messages.isEmpty()) {
+                    result.addAll(messages);
+                    messages.clear(); // 清空已读取的消息
+                }
+                try {
+                    TimeUnit.MILLISECONDS.sleep(50); // 避免过多占用 CPU
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new RuntimeException("Thread interrupted", e);
+                }
             }
         }
 
         return result;
     }
 }
+ */

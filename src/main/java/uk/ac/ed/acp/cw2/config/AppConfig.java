@@ -1,4 +1,4 @@
-package uk.ac.ed.acp.cw2.configuration;
+package uk.ac.ed.acp.cw2.config;
 
 import org.springframework.beans.factory.annotation.Configurable;
 import org.springframework.context.annotation.Bean;
