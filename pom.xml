@@ -118,6 +118,12 @@
             <version>3.0.9</version>
         </dependency>
 
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+            <version>2.7.6</version> <!-- 替换成适合你的 Spring Boot 版本 -->
+        </dependency>
+
         <!--
         <dependency>
             <groupId>org.mongodb</groupId>

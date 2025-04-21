@@ -132,7 +132,7 @@ public class RabbitMqController {
 
             for (int i = 0; i < messageCount; i++) {
                 // 构造消息
-                String message = String.format("{\"uid\": \"s12345678\", \"counter\": %d}", i);
+                String message = String.format("{\"uid\": \"s2770263\", \"counter\": %d}", i);
                 
                 // 发送消息到队列
                 channel.basicPublish("", queueName, null, message.getBytes(StandardCharsets.UTF_8));

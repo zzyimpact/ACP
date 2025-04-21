@@ -76,7 +76,7 @@ public class KafkaController {
         logger.info("Writing {} messages to Kafka topic {}", messageCount, writeTopic);
 
         for (int i = 0; i < messageCount; i++) {
-            String message = String.format("{\"uid\": \"s12345678\", \"counter\": %d}", i);
+            String message = String.format("{\"uid\": \"s2770263\", \"counter\": %d}", i);
             kafkaTemplate.send(writeTopic, message).whenComplete((result, ex) -> {
                 if (ex == null) {
                     logger.info("Message sent successfully: {}", message);
@@ -254,7 +254,7 @@ public class KafkaController {
 
     private Map<String, Object> createTotalMessage(String key, double totalValue, int count) {
         Map<String, Object> totalMessage = new HashMap<>();
-        totalMessage.put("uid", "sXXXXXX"); // 替换为你的 UID
+        totalMessage.put("uid", "s2770263"); // 替换为你的 UID
         totalMessage.put("key", key);
         totalMessage.put("value", totalValue);
         totalMessage.put("count", count);

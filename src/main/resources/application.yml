@@ -16,6 +16,11 @@ spring:
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
     listener:
       topics: defaultTopic
+  redis:
+    host: my-redis        # Redis 服务器的地址，默认是 localhost
+    port: 6379             # Redis 服务器的端口，默认是 6379
+    password:              # Redis 的密码，如果没有设置密码，可以留空
+    database: 0            # Redis 使用的数据库编号，默认是 0
 
 
 info:
@@ -43,3 +48,6 @@ server:
 rabbitmq:
   default-queue-name: testQueue # 这里的队列名称可以根据需求修改
 
+#logging:
+#  level:
+#    root: ERROR
