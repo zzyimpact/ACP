@@ -22,7 +22,7 @@ public class RabbitMqConfig {
 
     @Bean
     public Queue queue() {
-        return new Queue(defaultQueueName, true); // 持久化队列
+        return new Queue(defaultQueueName, false); // 持久化队列
     }
 
     @Bean

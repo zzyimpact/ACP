@@ -128,7 +128,7 @@ public class RabbitMqController {
              Channel channel = connection.createChannel()) {
 
             // 声明队列
-            channel.queueDeclare(queueName, true, false, false, null);
+            channel.queueDeclare(queueName, false, false, false, null);
 
             for (int i = 0; i < messageCount; i++) {
                 // 构造消息
