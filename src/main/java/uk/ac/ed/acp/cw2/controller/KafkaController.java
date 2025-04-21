@@ -18,6 +18,7 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -38,6 +39,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @RestController
 @RequestMapping()
 public class KafkaController {
+    @Value("${acp.storage-service.url}")
+    private String storageServiceUrl;
 
     private static final Logger logger = LoggerFactory.getLogger(KafkaController.class);
     private final KafkaTemplate<String, String> kafkaTemplate;
@@ -240,7 +243,7 @@ public class KafkaController {
 
     private String storeInAcpStorageService(Map<String, Object> message) {
         try {
-            String url = "https://acp-storage.azurewebsites.net/api/v1/blob";
+            String url = storageServiceUrl;
             String response = restTemplate.postForObject(url, message, String.class);
 
             // 假设 AcpStorageService 返回的是一个 UUID

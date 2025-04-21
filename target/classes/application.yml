@@ -2,12 +2,12 @@ spring:
   application:
     name: acpCw2Service
   rabbitmq:
-    host: localhost
-    port: 5672
+    host: ${RABBITMQ_HOST}
+    port: ${RABBITMQ_PORT}
     username: guest
     password: guest
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
     consumer:
       group-id: group_id
       auto-offset-reset: earliest
@@ -17,8 +17,8 @@ spring:
     listener:
       topics: defaultTopic
   redis:
-    host: my-redis        # Redis 服务器的地址，默认是 localhost
-    port: 6379             # Redis 服务器的端口，默认是 6379
+    host: ${REDIS_HOST}       # Redis 服务器的地址，默认是 localhost
+    port: ${REDIS_PORT}            # Redis 服务器的端口，默认是 6379
     password:              # Redis 的密码，如果没有设置密码，可以留空
     database: 0            # Redis 使用的数据库编号，默认是 0
 
@@ -47,6 +47,9 @@ server:
   port: 8080
 rabbitmq:
   default-queue-name: testQueue # 这里的队列名称可以根据需求修改
+acp:
+  storage-service:
+    url: ${ACP_STORAGE_SERVICE}
 
 #logging:
 #  level:
