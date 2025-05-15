@@ -1,0 +1,4 @@
+com\example\demo\controller\ValueManagerController.class
+com\example\demo\DemoApplication.class
+com\example\demo\exception\GlobalExceptionHandler.class
+com\example\demo\service\ValueManagerService.class
